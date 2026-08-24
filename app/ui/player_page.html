@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+html,body,video{margin:0;width:100%;height:100%;background:#000;overflow:hidden} video{object-fit:contain}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ddd;font:18px sans-serif;pointer-events:none;text-align:center;padding:30px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js"></script>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script></head>
+<body><video id="video" controls autoplay></video><div id="msg">Lecteur prêt</div>
+<script>
+let player=null, bridge=null;
+new QWebChannel(qt.webChannelTransport, channel => { bridge=channel.objects.bridge; bridge.ready(); });
+function report(kind, payload={}) { if(bridge) bridge.event(JSON.stringify({kind,...payload})); }
+function errorDetails(e) {
+  const names={1000:'UNSUPPORTED_SCHEME',1001:'BAD_HTTP_STATUS',1002:'HTTP_ERROR',1003:'TIMEOUT',
+    4000:'UNABLE_TO_GUESS_MANIFEST_TYPE',4001:'DASH_INVALID_XML',4002:'DASH_NO_SEGMENT_INFO',
+    4006:'DASH_UNSUPPORTED_CONTAINER',4008:'DASH_NO_COMMON_KEY_SYSTEM',4012:'RESTRICTIONS_CANNOT_BE_MET',
+    4032:'CONTENT_UNSUPPORTED_BY_BROWSER',6000:'NO_RECOGNIZED_KEY_SYSTEMS',6001:'KEY_SYSTEM_UNAVAILABLE',
+    6007:'LICENSE_REQUEST_FAILED',6012:'NO_KEYS'};
+  const code=Number(e&&e.code)||0, data=(e&&e.data)||[];
+  return {code, name:names[code]||'UNKNOWN', category:e&&e.category, severity:e&&e.severity,
+    httpStatus:code===1001?data[1]:null, requestType:(code===1001?data[4]:(code===1002?data[2]:null))};
+}
+async function openStream(config) {
+  const msg=document.getElementById('msg'), video=document.getElementById('video');
+  msg.textContent='Chargement…'; msg.style.display='flex';
+  try {
+    if(!window.shaka) throw new Error('Shaka Player non téléchargé. Vérifie la connexion Internet.');
+    shaka.polyfill.installAll();
+    if(!shaka.Player.isBrowserSupported()) throw new Error('Ce Qt WebEngine ne supporte pas MSE/EME.');
+    if(player) await player.destroy();
+    player=new shaka.Player(); await player.attach(video);
+    player.addEventListener('error', e => report('error',{message:'Erreur lecteur',...errorDetails(e.detail)}));
+    const clearKeys=config.clearKeys||{};
+    player.configure({drm:{clearKeys}, streaming:{lowLatencyMode:true, bufferingGoal:20, rebufferingGoal:2}});
+    await player.load(config.url);
+    msg.style.display='none';
+    const range=player.seekRange();
+    report('loaded',{live:player.isLive(),start:range.start,end:range.end,
+      tracks:player.getVariantTracks().map(t=>({id:t.id,language:t.language,width:t.width,height:t.height,frameRate:t.frameRate,codecs:t.codecs,active:t.active}))});
+    await video.play().catch(()=>{});
+  } catch(e) { const d=errorDetails(e); msg.textContent=(d.name||'Erreur')+' ('+(d.code||'?')+')'; report('error',{message:'Échec du chargement',...d}); }
+}
+function play(){document.getElementById('video').play()} function pause(){document.getElementById('video').pause()}
+function stop(){document.getElementById('video').pause();document.getElementById('video').removeAttribute('src')}
+</script></body></html>

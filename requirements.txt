@@ -1,0 +1,2 @@
+# Le cœur (parseurs/modèles) n'a aucune dépendance tierce.
+pytest>=8.0
